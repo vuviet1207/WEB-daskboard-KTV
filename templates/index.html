@@ -1,0 +1,554 @@
+{% extends 'base.html' %}
+{% block title %}Dashboard tổng hợp{% endblock %}
+{% block content %}
+<section class="top-layout">
+  <div class="summary-panel card">
+    <div class="panel-head">
+      <div>
+        <p class="eyebrow">Theo từng tháng</p>
+        <h2>Khối tổng hợp tháng</h2>
+      </div>
+      <div class="carousel-controls">
+        <button id="month-prev" class="icon-btn" type="button" aria-label="Xem tháng trước">‹</button>
+        <button id="month-next" class="icon-btn" type="button" aria-label="Xem tháng sau">›</button>
+      </div>
+    </div>
+
+    <div id="month-cards" class="month-cards-row"></div>
+
+    <div class="overall-inline-stats">
+      <div>
+        <span>Tổng bản ghi</span>
+        <strong>{{ total_records }}</strong>
+      </div>
+      <div>
+        <span>Tổng pass</span>
+        <strong class="text-success">{{ total_pass }}</strong>
+      </div>
+      <div>
+        <span>Tổng fail</span>
+        <strong class="text-danger">{{ total_fail }}</strong>
+      </div>
+    </div>
+  </div>
+
+  <div class="chart-panel card">
+    <div class="panel-head">
+      <div>
+        <p class="eyebrow">Biểu đồ đường</p>
+        <h2>Fail theo từng tiêu chí trong 12 tháng</h2>
+      </div>
+    </div>
+    <div class="chart-wrap">
+      <canvas id="criteria-chart"></canvas>
+    </div>
+    <div id="chart-legend" class="chart-legend"></div>
+  </div>
+</section>
+
+<section class="table-section card">
+  <div class="panel-head table-head-wrap">
+    <div>
+      <p class="eyebrow">Bảng chính</p>
+      <h2>Danh sách bản ghi</h2>
+    </div>
+    <div class="filters filters-grid">
+      <div class="filter-field">
+        <label for="temporal-filter">Lọc theo ngày / tháng / năm</label>
+        <input id="temporal-filter" type="text" list="temporal-suggestions" placeholder="Ví dụ: 08/04/2026, 04/2026 hoặc 2026">
+        <datalist id="temporal-suggestions">
+          {% for value in temporal_filter_options %}
+            <option value="{{ value }}"></option>
+          {% endfor %}
+        </datalist>
+      </div>
+
+      <div class="filter-field">
+        <label for="email-filter">Lọc theo email</label>
+        <input id="email-filter" type="text" list="email-suggestions" placeholder="Gõ email để lọc...">
+        <datalist id="email-suggestions">
+          {% for email in email_filter_options %}
+            <option value="{{ email }}"></option>
+          {% endfor %}
+        </datalist>
+      </div>
+    </div>
+  </div>
+
+  <div class="table-wrap main-table-wrap">
+    <table class="main-table">
+      <thead>
+        <tr>
+          <th class="col-stt">STT</th>
+          <th>Email</th>
+          <th>Thời gian</th>
+          <th>Status</th>
+          <th>Tiêu chí fail</th>
+          <th>Xem ảnh</th>
+        </tr>
+      </thead>
+      <tbody id="records-body">
+        {% for item in records %}
+          <tr
+            data-month="{{ item.month }}"
+            data-month-display="{{ item.month|month_label }}"
+            data-email="{{ item.email|lower }}"
+            data-date-iso="{{ item.date }}"
+            data-date-display="{{ item.date|date_label }}"
+            data-year="{{ item.month[:4] }}"
+          >
+            <td class="cell-stt"></td>
+            <td class="cell-email">{{ item.email }}</td>
+            <td>{{ item.ts }}</td>
+            <td>
+              <span class="badge {% if item.status == 'pass' %}badge-success{% elif item.status == 'fail' %}badge-danger{% else %}badge-muted{% endif %}">
+                {{ item.status|upper }}
+              </span>
+            </td>
+            <td class="cell-fail-list">{{ item.results|fail_criteria }}</td>
+            <td>
+              <button
+                type="button"
+                class="view-btn"
+                data-email="{{ item.email }}"
+                data-status="{{ item.status }}"
+                data-month="{{ item.month }}"
+                data-month-label="{{ item.month|month_label }}"
+                data-date="{{ item.date|date_label }}"
+                data-ts="{{ item.ts }}"
+                data-image-id="{{ item.image_id }}"
+                data-image-url="{% if item.image_rel_path %}{{ url_for('media', filename=item.image_rel_path) }}{% endif %}"
+                data-results='{{ item.results|tojson }}'
+              >
+                Xem
+              </button>
+            </td>
+          </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+
+  <div class="table-footer">
+    <div id="table-summary" class="table-summary">Hiển thị 0 / 0 bản ghi</div>
+    <div class="pagination-controls">
+      <button id="page-prev" class="icon-btn page-btn" type="button" aria-label="Trang trước">‹</button>
+      <span id="page-indicator" class="page-indicator">Trang 1 / 1</span>
+      <button id="page-next" class="icon-btn page-btn" type="button" aria-label="Trang sau">›</button>
+    </div>
+  </div>
+</section>
+
+<div id="image-modal" class="modal hidden" aria-hidden="true">
+  <div class="modal-backdrop" data-close="1"></div>
+  <div class="modal-card" role="dialog" aria-modal="true" aria-labelledby="modal-title">
+    <button id="modal-close" class="modal-close" type="button" aria-label="Đóng">×</button>
+
+    <div class="modal-top">
+      <div>
+        <p class="eyebrow">Email</p>
+        <h3 id="modal-title">-</h3>
+      </div>
+      <span id="modal-status" class="badge badge-muted">-</span>
+    </div>
+
+    <div class="modal-info-grid">
+      <div><span>Thời gian</span><strong id="modal-ts">-</strong></div>
+      <div><span>image_id</span><strong id="modal-image-id">-</strong></div>
+    </div>
+
+    <div class="modal-image-box">
+      <img id="modal-image" src="" alt="Ảnh bản ghi">
+      <div id="modal-image-missing" class="image-missing hidden">Không tìm thấy file ảnh tương ứng trong thư mục ảnh.</div>
+    </div>
+
+    <div>
+      <p class="section-mini-title">Kết quả từng tiêu chí</p>
+      <div id="modal-results" class="criteria-badges"></div>
+    </div>
+  </div>
+</div>
+
+<script id="month-cards-data" type="application/json">{{ month_cards|tojson }}</script>
+<script id="chart-data" type="application/json">{{ chart_data|tojson }}</script>
+
+<script>
+  const monthCardsData = JSON.parse(document.getElementById('month-cards-data').textContent);
+  const chartData = JSON.parse(document.getElementById('chart-data').textContent);
+
+  let monthStartIndex = 0;
+  let activeSeriesName = null;
+  const pageSize = 10;
+  let currentPage = 1;
+  let filteredRows = [];
+
+  function renderMonthCards() {
+    const container = document.getElementById('month-cards');
+    const prevBtn = document.getElementById('month-prev');
+    const nextBtn = document.getElementById('month-next');
+
+    if (!monthCardsData.length) {
+      container.innerHTML = '<div class="empty-box">Không có dữ liệu tháng.</div>';
+      prevBtn.disabled = true;
+      nextBtn.disabled = true;
+      return;
+    }
+
+    if (monthStartIndex < 0) monthStartIndex = 0;
+    if (monthStartIndex > Math.max(0, monthCardsData.length - 3)) {
+      monthStartIndex = Math.max(0, monthCardsData.length - 3);
+    }
+
+    const visible = monthCardsData.slice(monthStartIndex, monthStartIndex + 3);
+    container.innerHTML = visible.map(item => `
+      <article class="month-summary-card">
+        <div class="month-summary-head">
+          <div>
+            <p class="eyebrow">Tháng</p>
+            <h3>${item.label}</h3>
+          </div>
+        </div>
+        <div class="mini-stats">
+          <div>
+            <span>Tổng</span>
+            <strong>${item.total}</strong>
+          </div>
+          <div>
+            <span>Pass</span>
+            <strong class="text-success">${item.pass_count}</strong>
+          </div>
+          <div>
+            <span>Fail</span>
+            <strong class="text-danger">${item.fail_count}</strong>
+          </div>
+        </div>
+      </article>
+    `).join('');
+
+    prevBtn.disabled = monthStartIndex === 0;
+    nextBtn.disabled = monthStartIndex >= monthCardsData.length - 3;
+  }
+
+  document.getElementById('month-prev').addEventListener('click', () => {
+    monthStartIndex -= 1;
+    renderMonthCards();
+  });
+
+  document.getElementById('month-next').addEventListener('click', () => {
+    monthStartIndex += 1;
+    renderMonthCards();
+  });
+
+  renderMonthCards();
+
+  function hexToRgba(hex, alpha) {
+    const clean = (hex || '').replace('#', '');
+    if (clean.length !== 6) return hex;
+    const r = parseInt(clean.slice(0, 2), 16);
+    const g = parseInt(clean.slice(2, 4), 16);
+    const b = parseInt(clean.slice(4, 6), 16);
+    return `rgba(${r}, ${g}, ${b}, ${alpha})`;
+  }
+
+  function drawLineChart(activeName = null) {
+    const canvas = document.getElementById('criteria-chart');
+    const wrap = canvas.parentElement;
+    const dpr = window.devicePixelRatio || 1;
+    const width = Math.max(520, wrap.clientWidth);
+    const height = 340;
+    canvas.width = width * dpr;
+    canvas.height = height * dpr;
+    canvas.style.width = width + 'px';
+    canvas.style.height = height + 'px';
+
+    const ctx = canvas.getContext('2d');
+    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    ctx.clearRect(0, 0, width, height);
+
+    const labels = chartData.labels || [];
+    const series = chartData.series || [];
+    const padding = { top: 20, right: 20, bottom: 58, left: 48 };
+    const chartWidth = width - padding.left - padding.right;
+    const chartHeight = height - padding.top - padding.bottom;
+
+    const allValues = series.flatMap(item => item.values || []);
+    const maxValue = Math.max(1, ...allValues, 0);
+    const tickCount = 5;
+    const yStep = Math.max(1, Math.ceil(maxValue / tickCount));
+    const maxY = yStep * tickCount;
+
+    ctx.strokeStyle = '#dbe2ea';
+    ctx.lineWidth = 1;
+    ctx.beginPath();
+    ctx.moveTo(padding.left, padding.top);
+    ctx.lineTo(padding.left, padding.top + chartHeight);
+    ctx.lineTo(padding.left + chartWidth, padding.top + chartHeight);
+    ctx.stroke();
+
+    ctx.font = '11px Arial';
+    ctx.fillStyle = '#6b7280';
+    ctx.textAlign = 'right';
+    ctx.textBaseline = 'middle';
+
+    for (let i = 0; i <= tickCount; i++) {
+      const value = i * yStep;
+      const y = padding.top + chartHeight - (value / maxY) * chartHeight;
+      ctx.strokeStyle = '#eef2f7';
+      ctx.beginPath();
+      ctx.moveTo(padding.left, y);
+      ctx.lineTo(padding.left + chartWidth, y);
+      ctx.stroke();
+      ctx.fillText(String(value), padding.left - 12, y);
+    }
+
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'top';
+    ctx.fillStyle = '#6b7280';
+    ctx.font = '11px Arial';
+    labels.forEach((label, index) => {
+      const x = padding.left + (labels.length === 1 ? chartWidth / 2 : (index / (labels.length - 1)) * chartWidth);
+      ctx.fillText(label.replace('-', '/'), x, padding.top + chartHeight + 10);
+    });
+
+    series.forEach(item => {
+      const highlighted = !activeName || item.name === activeName;
+      const lineColor = highlighted ? item.color : hexToRgba(item.color, 0.12);
+      const pointColor = highlighted ? item.color : hexToRgba(item.color, 0.12);
+
+      ctx.strokeStyle = lineColor;
+      ctx.lineWidth = highlighted ? 3 : 2;
+      ctx.beginPath();
+      item.values.forEach((value, index) => {
+        const x = padding.left + (labels.length === 1 ? chartWidth / 2 : (index / (labels.length - 1)) * chartWidth);
+        const y = padding.top + chartHeight - (value / maxY) * chartHeight;
+        if (index === 0) ctx.moveTo(x, y);
+        else ctx.lineTo(x, y);
+      });
+      ctx.stroke();
+
+      item.values.forEach((value, index) => {
+        const x = padding.left + (labels.length === 1 ? chartWidth / 2 : (index / (labels.length - 1)) * chartWidth);
+        const y = padding.top + chartHeight - (value / maxY) * chartHeight;
+        ctx.fillStyle = pointColor;
+        ctx.beginPath();
+        ctx.arc(x, y, highlighted ? 3.5 : 3, 0, Math.PI * 2);
+        ctx.fill();
+      });
+    });
+
+    const legend = document.getElementById('chart-legend');
+    if (!series.length) {
+      legend.innerHTML = '<span class="empty-box">Không có dữ liệu tiêu chí.</span>';
+      return;
+    }
+
+    legend.innerHTML = series.map(item => {
+      const dimClass = activeName && item.name !== activeName ? 'legend-dim' : '';
+      const activeClass = activeName === item.name ? 'legend-active' : '';
+      return `
+        <button class="legend-item ${dimClass} ${activeClass}" type="button" data-series="${item.name}">
+          <i style="background:${item.color}"></i>${item.name}
+        </button>
+      `;
+    }).join('');
+
+    legend.querySelectorAll('.legend-item').forEach(button => {
+      button.addEventListener('mouseenter', () => {
+        activeSeriesName = button.dataset.series || null;
+        drawLineChart(activeSeriesName);
+      });
+      button.addEventListener('mouseleave', () => {
+        activeSeriesName = null;
+        drawLineChart(null);
+      });
+      button.addEventListener('mousedown', (event) => {
+        event.preventDefault();
+      });
+    });
+
+    legend.onmouseleave = () => {
+      activeSeriesName = null;
+      drawLineChart(null);
+    };
+  }
+
+  window.addEventListener('resize', () => drawLineChart(activeSeriesName));
+  drawLineChart();
+
+  const temporalFilter = document.getElementById('temporal-filter');
+  const emailFilter = document.getElementById('email-filter');
+  const tableRows = Array.from(document.querySelectorAll('#records-body tr[data-month]'));
+  const pagePrev = document.getElementById('page-prev');
+  const pageNext = document.getElementById('page-next');
+  const pageIndicator = document.getElementById('page-indicator');
+  const tableSummary = document.getElementById('table-summary');
+
+  function normalizeTemporalFilter(value) {
+    const raw = (value || '').trim();
+    if (!raw) return { kind: 'all', value: '' };
+
+    if (/^\d{4}$/.test(raw)) {
+      return { kind: 'year', value: raw };
+    }
+
+    if (/^\d{2}[\/-]\d{4}$/.test(raw)) {
+      const [month, year] = raw.split(/[\/-]/);
+      return { kind: 'month', value: `${year}-${month}` };
+    }
+
+    if (/^\d{4}[\/-]\d{2}$/.test(raw)) {
+      const [year, month] = raw.split(/[\/-]/);
+      return { kind: 'month', value: `${year}-${month}` };
+    }
+
+    if (/^\d{2}[\/-]\d{2}[\/-]\d{4}$/.test(raw)) {
+      const [day, month, year] = raw.split(/[\/-]/);
+      return { kind: 'date', value: `${year}-${month}-${day}` };
+    }
+
+    if (/^\d{4}[\/-]\d{2}[\/-]\d{2}$/.test(raw)) {
+      const [year, month, day] = raw.split(/[\/-]/);
+      return { kind: 'date', value: `${year}-${month}-${day}` };
+    }
+
+    return { kind: 'text', value: raw.toLowerCase() };
+  }
+
+  function matchTemporal(row, filterObj) {
+    if (filterObj.kind === 'all') return true;
+    if (filterObj.kind === 'year') return row.dataset.year === filterObj.value;
+    if (filterObj.kind === 'month') return row.dataset.month === filterObj.value;
+    if (filterObj.kind === 'date') return row.dataset.dateIso === filterObj.value;
+
+    const haystack = [
+      row.dataset.dateIso || '',
+      row.dataset.dateDisplay || '',
+      row.dataset.month || '',
+      row.dataset.monthDisplay || '',
+      row.dataset.year || ''
+    ].join(' ').toLowerCase();
+    return haystack.includes(filterObj.value);
+  }
+
+  function applyFiltersAndPagination(resetPage = false) {
+    if (resetPage) currentPage = 1;
+
+    const temporalObj = normalizeTemporalFilter(temporalFilter.value);
+    const emailKeyword = emailFilter.value.trim().toLowerCase();
+
+    filteredRows = tableRows.filter(row => {
+      const matchDate = matchTemporal(row, temporalObj);
+      const matchEmail = !emailKeyword || (row.dataset.email || '').includes(emailKeyword);
+      return matchDate && matchEmail;
+    });
+
+    const totalPages = Math.max(1, Math.ceil(filteredRows.length / pageSize));
+    if (currentPage > totalPages) currentPage = totalPages;
+    if (currentPage < 1) currentPage = 1;
+
+    const startIndex = (currentPage - 1) * pageSize;
+    const endIndex = startIndex + pageSize;
+    const currentRows = filteredRows.slice(startIndex, endIndex);
+    const currentSet = new Set(currentRows);
+
+    tableRows.forEach(row => {
+      row.style.display = currentSet.has(row) ? '' : 'none';
+      const sttCell = row.querySelector('.cell-stt');
+      if (sttCell) sttCell.textContent = '';
+    });
+
+    currentRows.forEach((row, index) => {
+      const sttCell = row.querySelector('.cell-stt');
+      if (sttCell) sttCell.textContent = String(startIndex + index + 1);
+    });
+
+    pageIndicator.textContent = `Trang ${currentPage} / ${totalPages}`;
+    tableSummary.textContent = `Hiển thị ${currentRows.length} / ${filteredRows.length} bản ghi`;
+    pagePrev.disabled = currentPage <= 1;
+    pageNext.disabled = currentPage >= totalPages;
+  }
+
+  temporalFilter.addEventListener('input', () => applyFiltersAndPagination(true));
+  emailFilter.addEventListener('input', () => applyFiltersAndPagination(true));
+  pagePrev.addEventListener('click', () => {
+    currentPage -= 1;
+    applyFiltersAndPagination(false);
+  });
+  pageNext.addEventListener('click', () => {
+    currentPage += 1;
+    applyFiltersAndPagination(false);
+  });
+
+  applyFiltersAndPagination(true);
+
+  const modal = document.getElementById('image-modal');
+  const modalClose = document.getElementById('modal-close');
+  const modalTitle = document.getElementById('modal-title');
+  const modalStatus = document.getElementById('modal-status');
+  const modalTs = document.getElementById('modal-ts');
+  const modalImageId = document.getElementById('modal-image-id');
+  const modalImage = document.getElementById('modal-image');
+  const modalImageMissing = document.getElementById('modal-image-missing');
+  const modalResults = document.getElementById('modal-results');
+
+  function setStatusBadge(status) {
+    modalStatus.className = 'badge';
+    modalStatus.textContent = (status || '-').toUpperCase();
+    if (status === 'pass') modalStatus.classList.add('badge-success');
+    else if (status === 'fail') modalStatus.classList.add('badge-danger');
+    else modalStatus.classList.add('badge-muted');
+  }
+
+  function openModal(button) {
+    const email = button.dataset.email || '-';
+    const status = button.dataset.status || '-';
+    const ts = button.dataset.ts || '-';
+    const imageId = button.dataset.imageId || '-';
+    const imageUrl = button.dataset.imageUrl || '';
+    const results = JSON.parse(button.dataset.results || '{}');
+
+    modalTitle.textContent = email;
+    setStatusBadge(status);
+    modalTs.textContent = ts;
+    modalImageId.textContent = imageId;
+
+    if (imageUrl) {
+      modalImage.src = imageUrl;
+      modalImage.classList.remove('hidden');
+      modalImageMissing.classList.add('hidden');
+    } else {
+      modalImage.src = '';
+      modalImage.classList.add('hidden');
+      modalImageMissing.classList.remove('hidden');
+    }
+
+    const entries = Object.entries(results);
+    modalResults.innerHTML = entries.length
+      ? entries.map(([name, value]) => {
+          const cls = value === 'pass' ? 'chip-success' : value === 'fail' ? 'chip-danger' : 'chip-muted';
+          return `<span class="criteria-chip ${cls}">${name}: ${value}</span>`;
+        }).join('')
+      : '<span class="empty-box">Không có dữ liệu kết quả.</span>';
+
+    modal.classList.remove('hidden');
+    document.body.classList.add('modal-open');
+  }
+
+  function closeModal() {
+    modal.classList.add('hidden');
+    document.body.classList.remove('modal-open');
+  }
+
+  document.querySelectorAll('.view-btn').forEach(btn => {
+    btn.addEventListener('click', () => openModal(btn));
+  });
+
+  modalClose.addEventListener('click', closeModal);
+  modal.addEventListener('click', (event) => {
+    if (event.target.dataset.close === '1') closeModal();
+  });
+  document.addEventListener('keydown', (event) => {
+    if (event.key === 'Escape' && !modal.classList.contains('hidden')) closeModal();
+  });
+</script>
+{% endblock %}
